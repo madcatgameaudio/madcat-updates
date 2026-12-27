@@ -58,7 +58,8 @@ jobs:
           cd app && bash "$RUNNER_TEMP/quieto.sh" "Bibliotecas" pip install -r backend/requirements-build.txt
       - name: Testes da atualização
         working-directory: app/electron
-        run: bash "$RUNNER_TEMP/quieto.sh" "Testes" node --test test/mac-updater.test.js test/backend.test.js
+        timeout-minutes: 5   # se travar, falha logo e com o motivo, em vez de gastar 1 hora
+        run: bash "$RUNNER_TEMP/quieto.sh" "Testes" node --test --test-timeout=60000 --test-force-exit test/mac-updater.test.js test/backend.test.js
       - name: Gerar o app
         working-directory: app
         env:
@@ -72,6 +73,7 @@ jobs:
           backend/bin/ffmpeg -version | head -1
           backend/bin/yt-dlp --version
       - name: Abrir o app e conferir
+        timeout-minutes: 10
         run: |
           cd app/electron/release
           ditto -x -k "MadCat Sound Library-$VERSION-$ARCH.zip" /Applications 2>/dev/null || ditto -x -k *.zip /Applications
