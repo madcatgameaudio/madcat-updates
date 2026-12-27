@@ -22,9 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, arch: arm64, dmg: Instalar-MadCat-Mac.dmg }
-          - { os: macos-15-intel, arch: x64, dmg: Instalar-MadCat-Mac-Intel.dmg }
-    runs-on: ${{ matrix.os }}
+          - { os: macos-26, alt: macos-15, arch: arm64, dmg: Instalar-MadCat-Mac.dmg }
+          - { os: macos-15-intel, alt: macos-26-intel, arch: x64, dmg: Instalar-MadCat-Mac-Intel.dmg }
+    # sem Mac livre, o MadCat manda tentar de novo; nas tentativas pares usa o outro tipo, que tem fila separada
+    runs-on: ${{ contains(' 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30 32 34 36 38 40 ', format(' {0} ', github.run_attempt)) && matrix.alt || matrix.os }}
     timeout-minutes: 60
     env:
       VERSION: ${{ inputs.version }}
