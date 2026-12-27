@@ -1,0 +1,104 @@
+# Gera o MadCat para Mac (Apple Silicon e Intel) e troca os .dmg que estão no ar. Não mexe no Windows.
+# Quem chama é a aba Atualizações do MadCat. O código fica no repositório privado; aqui só saem os instaladores.
+name: MadCat para Mac
+run-name: MadCat ${{ inputs.version }} para Mac
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versão (ex. 1.0.12)
+        required: true
+      source:
+        description: Commit do código no repositório privado
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: mac
+  cancel-in-progress: true   # mandou de novo? vale a mais nova
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, arch: arm64, dmg: Instalar-MadCat-Mac.dmg }
+          - { os: macos-15-intel, arch: x64, dmg: Instalar-MadCat-Mac-Intel.dmg }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+      ARCH: ${{ matrix.arch }}
+      DMG: ${{ matrix.dmg }}
+      GH_REPO: ${{ github.repository }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Código (repositório privado, só leitura)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/madcat-app
+          ref: ${{ inputs.source }}
+          ssh-key: ${{ secrets.FONTE_KEY }}
+          persist-credentials: false
+          path: fonte
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Preparar
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir app && tar -xzf fonte/fonte.tar.gz -C app
+          # os registros desta página são públicos: os detalhes ficam num arquivo e só o fim aparece se algo falhar
+          cat > "$RUNNER_TEMP/quieto.sh" <<'EOF'
+          name="$1"; shift
+          if "$@" > "$RUNNER_TEMP/log.txt" 2>&1; then echo "$name: ok"; else echo "$name: FALHOU"; tail -60 "$RUNNER_TEMP/log.txt"; exit 1; fi
+          EOF
+          cd app && bash "$RUNNER_TEMP/quieto.sh" "Bibliotecas" pip install -r backend/requirements-build.txt
+      - name: Testes da atualização
+        working-directory: app/electron
+        run: bash "$RUNNER_TEMP/quieto.sh" "Testes" node --test test/mac-updater.test.js test/backend.test.js
+      - name: Gerar o app
+        working-directory: app
+        env:
+          MADCAT_VERSION: ${{ inputs.version }}
+          MADCAT_PUBLISH_OWNER: ${{ github.repository_owner }}
+          MADCAT_PUBLISH_REPO: ${{ github.event.repository.name }}
+          MADCAT_PYTHON: python
+        run: |
+          bash "$RUNNER_TEMP/quieto.sh" "MadCat" npm run dist
+          test -x backend/bin/yt-dlp && test -x backend/bin/ffmpeg
+          backend/bin/ffmpeg -version | head -1
+          backend/bin/yt-dlp --version
+      - name: Abrir o app e conferir
+        run: |
+          cd app/electron/release
+          ditto -x -k "MadCat Sound Library-$VERSION-$ARCH.zip" /Applications 2>/dev/null || ditto -x -k *.zip /Applications
+          APP="/Applications/MadCat Sound Library.app"
+          codesign --verify --deep --strict "$APP"
+          file "$APP/Contents/Resources/backend/madcat-backend"
+          open "$APP"
+          for i in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47861/api/config || true)
+            [ "$code" != 000 ] && break
+            sleep 1
+          done
+          echo "resposta sem licença: $code"
+          if [ "$code" != 402 ]; then tail -30 "$HOME/Library/Application Support/MadCat/logs/backend.log"; exit 1; fi
+          osascript -e 'quit app "MadCat Sound Library"' || pkill -f "MadCat Sound Library" || true
+      - name: Trocar os arquivos no ar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd app/electron/release
+          zip="MadCat-Mac-$ARCH-$VERSION.zip"
+          mv *.dmg "$RUNNER_TEMP/$DMG"
+          mv *.zip "$RUNNER_TEMP/$zip"
+          cd "$RUNNER_TEMP"
+          sum=$(shasum -a 256 "$zip" | cut -d' ' -f1)
+          printf '{"version":"%s","file":"%s","sha256":"%s"}' "$VERSION" "$zip" "$sum" > "mac-$ARCH.json"
+          gh release upload mac "$DMG" "$zip" --clobber
+          gh release upload mac "mac-$ARCH.json" --clobber   # é ele que avisa os Macs
+          gh release edit mac --title "MadCat $VERSION para Mac" --latest=false
+          # tira do ar os pacotes de atualização antigos deste tipo de Mac
+          gh release view mac --json assets -q '.assets[].name' | grep "^MadCat-Mac-$ARCH-" | grep -vx "$zip" | while read -r old; do gh release delete-asset mac "$old" --yes; done || true
