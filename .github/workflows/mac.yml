@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
+        with: { python-version: '3.12' }   # o mesmo do PC do projeto: num mais antigo, o empacotador pula arquivos sem avisar
       - name: Preparar
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -55,6 +55,7 @@ jobs:
           name="$1"; shift
           if "$@" > "$RUNNER_TEMP/log.txt" 2>&1; then echo "$name: ok"; else echo "$name: FALHOU"; tail -60 "$RUNNER_TEMP/log.txt"; exit 1; fi
           EOF
+          bash "$RUNNER_TEMP/quieto.sh" "Código" python -m compileall -q app/backend
           cd app && bash "$RUNNER_TEMP/quieto.sh" "Bibliotecas" pip install -r backend/requirements-build.txt
       - name: Testes da atualização
         working-directory: app/electron
