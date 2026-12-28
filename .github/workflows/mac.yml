@@ -1,7 +1,7 @@
 # Gera o MadCat para Mac (Apple Silicon e Intel) e troca os .dmg que estão no ar. Não mexe no Windows.
 # Quem chama é a aba Atualizações do MadCat. O código fica no repositório privado; aqui só saem os instaladores.
-name: MadCat para Mac
-run-name: MadCat ${{ inputs.version }} para Mac
+name: MadCat Hub para Mac
+run-name: MadCat Hub ${{ inputs.version }} para Mac
 on:
   workflow_dispatch:
     inputs:
@@ -58,7 +58,7 @@ jobs:
           if "$@" > "$RUNNER_TEMP/log.txt" 2>&1; then echo "$name: ok"; else echo "$name: FALHOU"; tail -60 "$RUNNER_TEMP/log.txt"; exit 1; fi
           EOF
           bash "$RUNNER_TEMP/quieto.sh" "Código" python -m compileall -q app/backend
-          cd app && bash "$RUNNER_TEMP/quieto.sh" "Bibliotecas" pip install -r backend/requirements-build.txt
+          cd app && bash "$RUNNER_TEMP/quieto.sh" "Bibliotecas" pip install --prefer-binary -r backend/requirements-build.txt   # compilar aqui prenderia o app ao que só existe neste Mac
           echo "MADCAT_PYTHON=python" >> "$GITHUB_ENV"
           if [ "$ARCH" = arm64 ]; then
             bash "$RUNNER_TEMP/quieto.sh" "Bibliotecas de chip Apple" python scripts/mac/apple.py juntar
@@ -93,17 +93,17 @@ jobs:
         timeout-minutes: 10
         run: |
           ditto -x -k app/electron/release/*.zip "$RUNNER_TEMP/conferir"
-          APP="$RUNNER_TEMP/conferir/MadCat Sound Library.app"
+          APP="$RUNNER_TEMP/conferir/MadCat Hub.app"
           codesign --verify --deep --strict "$APP"
-          lipo "$APP/Contents/MacOS/MadCat Sound Library" -verify_arch arm64
+          lipo "$APP/Contents/MacOS/MadCat Hub" -verify_arch arm64
           python app/scripts/mac/apple.py conferir "$APP/Contents/Resources/backend"
       - name: Abrir o app e conferir
         if: matrix.arch == 'x64'
         timeout-minutes: 10
         run: |
           cd app/electron/release
-          ditto -x -k "MadCat Sound Library-$VERSION-$ARCH.zip" /Applications 2>/dev/null || ditto -x -k *.zip /Applications
-          APP="/Applications/MadCat Sound Library.app"
+          ditto -x -k "MadCat Hub-$VERSION-$ARCH.zip" /Applications 2>/dev/null || ditto -x -k *.zip /Applications
+          APP="/Applications/MadCat Hub.app"
           codesign --verify --deep --strict "$APP"
           file "$APP/Contents/Resources/backend/madcat-backend"
           open "$APP"
@@ -114,7 +114,7 @@ jobs:
           done
           echo "resposta sem licença: $code"
           if [ "$code" != 402 ]; then tail -30 "$HOME/Library/Application Support/MadCat/logs/backend.log"; exit 1; fi
-          osascript -e 'quit app "MadCat Sound Library"' || pkill -f "MadCat Sound Library" || true
+          osascript -e 'quit app "MadCat Hub"' || pkill -f "MadCat Hub" || true
       - name: Trocar os arquivos no ar
         env:
           GH_TOKEN: ${{ github.token }}
@@ -128,6 +128,6 @@ jobs:
           printf '{"version":"%s","file":"%s","sha256":"%s"}' "$VERSION" "$zip" "$sum" > "mac-$ARCH.json"
           gh release upload mac "$DMG" "$zip" --clobber
           gh release upload mac "mac-$ARCH.json" --clobber   # é ele que avisa os Macs
-          gh release edit mac --title "MadCat $VERSION para Mac" --latest=false
+          gh release edit mac --title "MadCat Hub $VERSION para Mac" --latest=false
           # tira do ar os pacotes de atualização antigos deste tipo de Mac
           gh release view mac --json assets -q '.assets[].name' | grep "^MadCat-Mac-$ARCH-" | grep -vx "$zip" | while read -r old; do gh release delete-asset mac "$old" --yes; done || true
