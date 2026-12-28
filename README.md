@@ -1,4 +1,4 @@
-# MadCat Sound Library
+# MadCat Hub
 
 Baixe a versão mais nova:
 
